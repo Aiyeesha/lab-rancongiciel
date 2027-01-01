@@ -10,6 +10,9 @@ inv=(-i inventaire/ci.ini)
 partage=/srv/partage/documents
 etat=/var/lib/lab
 smb() { smbclient //127.0.0.1/documents -U "labo%$(cat secrets/samba)" --client-protection=encrypt -t 5 -c "$1"; }
+# shellcheck disable=SC2016  # $@ est lu par le shell lancé avec sudo
+restic_lab() { sudo bash -c 'set -a; . /etc/lab/restic.env; restic "$@"' _ "$@"; }
+nombre_sauvegardes() { restic_lab snapshots --json --tag lab | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
 titre() { printf '\n=== %s\n' "$1"; }
 
 titre "1. Installation, puis seconde passe sans aucun changement"
@@ -20,13 +23,12 @@ if grep -E 'changed=[1-9]' /tmp/passe2.log; then echo "La seconde passe a modifi
 titre "2. Le partage répond, et la sauvegarde est faite"
 smb 'ls' | grep -q _ne_pas_toucher.txt
 sudo systemctl start sauvegarde-lab.service
-sudo bash -c 'set -a; . /etc/lab/restic.env; restic snapshots --tag lab'
+restic_lab snapshots --tag lab
 
 titre "3. Une machine compromise ne peut pas effacer les sauvegardes"
-if sudo bash -c 'set -a; . /etc/lab/restic.env; restic forget --tag lab --keep-last 1 --prune --unsafe-allow-remove-all 2>/dev/null; restic forget latest'; then
-  echo "La suppression aurait dû être refusée."; exit 1
-fi
-[ "$(sudo bash -c 'set -a; . /etc/lab/restic.env; restic snapshots --json --tag lab' | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" -ge 1 ]
+if restic_lab forget latest > /tmp/effacement.log 2>&1; then echo "L'effacement aurait dû être refusé."; exit 1; fi
+grep -m1 -iE '403|forbidden' /tmp/effacement.log
+[ "$(nombre_sauvegardes)" -eq 1 ]
 
 titre "4. Aucune alerte avant l'attaque"
 sleep 5
@@ -43,6 +45,7 @@ if sudo python3 /opt/lab/donnees_test.py verifier --dossier "$partage" --manifes
   echo "Les fichiers auraient dû être abîmés."; exit 1
 fi
 sudo systemctl start sauvegarde-lab.service   # sauvegarde des fichiers abîmés : elle devra être écartée
+[ "$(nombre_sauvegardes)" -eq 2 ]
 
 titre "6. Isolement"
 ansible-playbook "${inv[@]}" isoler.yml

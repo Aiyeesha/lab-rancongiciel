@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from donnees_test import MARQUEUR, empreinte
+from donnees_test import MARQUEUR, TEMOIN, empreinte
 
 SUFFIXE = ".verrouille"
 MAXIMUM = 500
@@ -25,7 +25,9 @@ def simuler(dossier: Path, manifeste: Path, pause: float = 0.05) -> int:
         raise SystemExit(f"Refusé : {dossier} n'est pas un dossier de test du lab.")
     racine = dossier.resolve()
     touches = 0
-    for nom, attendu in sorted(json.loads(manifeste.read_text(encoding="utf-8")).items())[:MAXIMUM]:
+    liste = json.loads(manifeste.read_text(encoding="utf-8")).items()
+    # Le témoin en dernier : la détection ne doit pas compter sur la chance.
+    for nom, attendu in sorted(liste, key=lambda x: (x[0] == TEMOIN, x[0]))[:MAXIMUM]:
         chemin = dossier / nom
         if chemin.is_symlink() or not chemin.is_file() or racine not in chemin.resolve().parents:
             continue
