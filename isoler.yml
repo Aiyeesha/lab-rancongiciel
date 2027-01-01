@@ -1,0 +1,37 @@
+---
+# Coupe le partage et garde l'administration (SSH) ouverte.
+- name: Isoler le serveur de fichiers
+  hosts: fichiers
+  become: true
+  tasks:
+    - name: Suspendre la sauvegarde, pour ne pas enregistrer les fichiers abîmés
+      ansible.builtin.systemd_service:
+        name: sauvegarde-lab.timer
+        state: stopped
+
+    - name: Arrêter le partage
+      ansible.builtin.systemd_service:
+        name: smbd
+        state: stopped
+
+    - name: Écrire la règle qui bloque SMB
+      ansible.builtin.copy:
+        dest: /etc/lab/isolement.nft
+        mode: "0600"
+        content: |
+          table inet isolement_lab
+          delete table inet isolement_lab
+          table inet isolement_lab {
+            chain entree {
+              type filter hook input priority -10; policy accept;
+              tcp dport { 139, 445 } drop
+            }
+            chain sortie {
+              type filter hook output priority -10; policy accept;
+              tcp dport { 139, 445 } drop
+            }
+          }
+
+    - name: Bloquer SMB dans les deux sens
+      ansible.builtin.command: nft -f /etc/lab/isolement.nft
+      changed_when: true

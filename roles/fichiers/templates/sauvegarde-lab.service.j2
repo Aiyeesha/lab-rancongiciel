@@ -1,0 +1,8 @@
+[Unit]
+Description=Sauvegarde du partage du lab
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lab/restic.env
+ExecStart=/usr/bin/restic backup --quiet --tag lab {{ lab_partage }}

@@ -1,0 +1,19 @@
+[Unit]
+Description=Depots de sauvegarde du lab (ajout seul)
+After=network-online.target
+
+[Service]
+User=rest-server
+Group=rest-server
+# --append-only : le serveur de fichiers peut ajouter une sauvegarde, pas en
+# effacer. Une machine compromise ne peut donc pas detruire l'historique.
+ExecStart=/usr/local/bin/rest-server --path {{ sauvegarde_depots }} --listen {{ sauvegarde_adresse }}:{{ sauvegarde_port }} --append-only --private-repos
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{ sauvegarde_depots }}
+
+[Install]
+WantedBy=multi-user.target

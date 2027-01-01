@@ -1,0 +1,69 @@
+---
+- name: Installer htpasswd
+  ansible.builtin.apt:
+    name: apache2-utils
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Créer le compte du service
+  ansible.builtin.user:
+    name: rest-server
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Créer le dossier des dépôts
+  ansible.builtin.file:
+    path: "{{ sauvegarde_depots }}"
+    state: directory
+    owner: rest-server
+    group: rest-server
+    mode: "0700"
+
+- name: Télécharger rest-server et vérifier son empreinte
+  ansible.builtin.get_url:
+    url: "https://github.com/restic/rest-server/releases/download/v{{ rest_server_version }}/rest-server_{{ rest_server_version }}_linux_amd64.tar.gz"
+    dest: "/opt/rest-server-{{ rest_server_version }}.tar.gz"
+    checksum: "sha256:{{ rest_server_sha256 }}"
+    mode: "0644"
+
+- name: Installer rest-server
+  ansible.builtin.unarchive:
+    src: "/opt/rest-server-{{ rest_server_version }}.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    include: ["rest-server_{{ rest_server_version }}_linux_amd64/rest-server"]
+    extra_opts: ["--strip-components=1"]
+    owner: root
+    group: root
+    mode: "0755"
+    creates: /usr/local/bin/rest-server
+  notify: Redémarrer rest-server
+
+- name: Créer le compte du serveur de fichiers
+  ansible.builtin.command:
+    cmd: "htpasswd -iBc {{ sauvegarde_depots }}/.htpasswd fichiers"
+    stdin: "{{ rest_mot_de_passe }}"
+    creates: "{{ sauvegarde_depots }}/.htpasswd"
+  no_log: true
+
+- name: Protéger le fichier des comptes
+  ansible.builtin.file:
+    path: "{{ sauvegarde_depots }}/.htpasswd"
+    owner: rest-server
+    group: rest-server
+    mode: "0600"
+
+- name: Installer le service, en ajout seul
+  ansible.builtin.template:
+    src: rest-server.service.j2
+    dest: /etc/systemd/system/rest-server.service
+    mode: "0644"
+  notify: Redémarrer rest-server
+
+- name: Démarrer rest-server
+  ansible.builtin.systemd_service:
+    name: rest-server
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -1,0 +1,13 @@
+---
+- name: Serveur de sauvegarde
+  hosts: sauvegarde
+  become: true
+  roles:
+    - sauvegarde
+
+- name: Serveur de fichiers
+  hosts: fichiers
+  become: true
+  roles:
+    - fichiers
+    - detection

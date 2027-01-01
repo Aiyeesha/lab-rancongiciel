@@ -1,0 +1,103 @@
+---
+- name: Installer Samba, restic et nftables
+  ansible.builtin.apt:
+    name: [samba, restic, nftables]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Créer les dossiers du lab
+  ansible.builtin.file:
+    path: "{{ item.chemin }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { chemin: "{{ lab_outils }}", mode: "0755" }
+    - { chemin: "{{ lab_etat }}", mode: "0700" }
+    - { chemin: /etc/lab, mode: "0700" }
+    - { chemin: "{{ lab_partage | dirname }}", mode: "0755" }
+
+- name: Copier les outils
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/outils/{{ item }}"
+    dest: "{{ lab_outils }}/{{ item }}"
+    mode: "0755"
+  loop: [donnees_test.py, simulation.py, detecteur.py, choisir_sauvegarde.py]
+  notify: Redémarrer la détection
+
+- name: Créer le compte du partage
+  ansible.builtin.user:
+    name: labo
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Créer les documents fictifs
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ lab_outils }}/donnees_test.py"
+      - creer
+      - --dossier={{ lab_partage }}
+      - --manifeste={{ lab_etat }}/manifeste.json
+      - --nombre={{ lab_nombre_documents }}
+    creates: "{{ lab_etat }}/manifeste.json"
+  register: fichiers_documents
+
+- name: Donner les documents au compte du partage # noqa: no-handler
+  ansible.builtin.file:
+    path: "{{ lab_partage }}"
+    owner: labo
+    group: labo
+    recurse: true
+  when: fichiers_documents is changed
+
+- name: Configurer le partage
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    mode: "0644"
+    validate: testparm -s %s
+  notify: Redémarrer Samba
+
+- name: Lire les comptes Samba
+  ansible.builtin.command: pdbedit -L
+  register: fichiers_comptes
+  changed_when: false
+
+- name: Créer le compte Samba
+  ansible.builtin.command:
+    cmd: smbpasswd -s -a labo
+    stdin: "{{ samba_mot_de_passe }}\n{{ samba_mot_de_passe }}"
+  when: "'labo:' not in fichiers_comptes.stdout"
+  changed_when: true
+  no_log: true
+
+- name: Enregistrer l'accès aux sauvegardes
+  ansible.builtin.template:
+    src: restic.env.j2
+    dest: /etc/lab/restic.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Installer la sauvegarde automatique
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [sauvegarde-lab.service, sauvegarde-lab.timer]
+
+- name: Créer le dépôt de sauvegarde
+  ansible.builtin.shell:
+    cmd: set -a && . /etc/lab/restic.env && restic init && touch {{ lab_etat }}/depot-cree
+    creates: "{{ lab_etat }}/depot-cree"
+
+- name: Activer la sauvegarde automatique
+  ansible.builtin.systemd_service:
+    name: sauvegarde-lab.timer
+    enabled: true
+    state: started
+    daemon_reload: true

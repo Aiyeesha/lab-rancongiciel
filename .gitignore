@@ -1,0 +1,5 @@
+# Mots de passe créés à l'installation : jamais publiés.
+secrets/
+__pycache__/
+*.retry
+rapport.md

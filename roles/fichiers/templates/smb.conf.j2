@@ -1,0 +1,15 @@
+[global]
+   server role = standalone server
+   map to guest = never
+   server min protocol = SMB3
+   server signing = mandatory
+   smb encrypt = required
+   disable netbios = yes
+   smb ports = 445
+   load printers = no
+
+[documents]
+   path = {{ lab_partage }}
+   valid users = labo
+   force user = labo
+   read only = no

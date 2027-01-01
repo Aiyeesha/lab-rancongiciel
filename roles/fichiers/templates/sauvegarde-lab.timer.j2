@@ -1,0 +1,9 @@
+[Unit]
+Description=Sauvegarde reguliere du partage du lab
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ sauvegarde_intervalle }}
+
+[Install]
+WantedBy=timers.target

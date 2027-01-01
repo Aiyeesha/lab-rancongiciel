@@ -1,0 +1,16 @@
+[Unit]
+Description=Detection de rancongiciel sur le partage du lab
+
+[Service]
+ExecStart=/usr/bin/python3 {{ lab_outils }}/detecteur.py --dossier {{ lab_partage }} --sortie {{ lab_etat }}/alerte.json --seuil {{ detection_seuil }} --fenetre {{ detection_fenetre }}
+SyslogIdentifier=detection-lab
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateNetwork=true
+ReadWritePaths={{ lab_etat }}
+
+[Install]
+WantedBy=multi-user.target

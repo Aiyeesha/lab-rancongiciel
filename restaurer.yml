@@ -1,0 +1,83 @@
+---
+# Restaure la dernière sauvegarde saine, la vérifie, puis rouvre le partage.
+# Les fichiers abîmés sont gardés en quarantaine.
+- name: Restaurer le partage
+  hosts: fichiers
+  become: true
+  vars:
+    restauration: /srv/partage/.restauration
+  tasks:
+    - name: Vérifier qu'une alerte existe
+      ansible.builtin.stat:
+        path: "{{ lab_etat }}/alerte.json"
+      register: alerte
+
+    - name: S'arrêter s'il n'y a rien à restaurer
+      ansible.builtin.assert:
+        that: alerte.stat.exists
+        fail_msg: Aucune alerte enregistrée. Rien n'est restauré.
+
+    - name: Vérifier que le partage est bien isolé
+      ansible.builtin.command: nft list table inet isolement_lab
+      changed_when: false
+
+    - name: Choisir la dernière sauvegarde antérieure à l'attaque
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          set -a && . /etc/lab/restic.env
+          restic snapshots --json --tag lab | python3 {{ lab_outils }}/choisir_sauvegarde.py {{ lab_etat }}/alerte.json
+        executable: /bin/bash
+      register: sauvegarde
+      changed_when: false
+
+    - name: Vider le dossier de restauration
+      ansible.builtin.file:
+        path: "{{ restauration }}"
+        state: absent
+
+    - name: Restaurer à côté, sans toucher au partage
+      ansible.builtin.shell:
+        cmd: set -a && . /etc/lab/restic.env && restic restore {{ sauvegarde.stdout }} --target {{ restauration }}
+      changed_when: true
+
+    - name: Comparer chaque fichier à son empreinte d'origine
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ lab_outils }}/donnees_test.py"
+          - verifier
+          - --dossier={{ restauration }}{{ lab_partage }}
+          - --manifeste={{ lab_etat }}/manifeste.json
+      changed_when: false
+
+    - name: Arrêter la détection pendant le remplacement
+      ansible.builtin.systemd_service:
+        name: detection-lab
+        state: stopped
+
+    - name: Mettre les fichiers abîmés en quarantaine et remettre les bons
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          mkdir -p -m 0700 /srv/quarantaine
+          mv {{ lab_partage }} /srv/quarantaine/{{ ansible_facts['date_time']['iso8601_basic_short'] }}
+          mv {{ restauration }}{{ lab_partage }} {{ lab_partage }}
+          mv {{ lab_etat }}/alerte.json {{ lab_etat }}/alerte-traitee.json
+          rm -rf {{ restauration }}
+      changed_when: true
+
+    - name: Redémarrer la détection
+      ansible.builtin.systemd_service:
+        name: detection-lab
+        state: started
+
+    - name: Lever l'isolement
+      ansible.builtin.command: nft delete table inet isolement_lab
+      changed_when: true
+
+    - name: Rouvrir le partage et relancer la sauvegarde
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+      loop: [smbd, sauvegarde-lab.timer]
