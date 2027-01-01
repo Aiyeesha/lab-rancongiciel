@@ -26,9 +26,10 @@ sudo systemctl start sauvegarde-lab.service
 restic_lab snapshots --tag lab
 
 titre "3. Une machine compromise ne peut pas effacer les sauvegardes"
+avant=$(nombre_sauvegardes)   # la sauvegarde automatique a pu en faire une aussi
 if restic_lab forget latest > /tmp/effacement.log 2>&1; then echo "L'effacement aurait dû être refusé."; exit 1; fi
 grep -m1 -iE '403|forbidden' /tmp/effacement.log
-[ "$(nombre_sauvegardes)" -eq 1 ]
+[ "$avant" -ge 1 ] && [ "$(nombre_sauvegardes)" -eq "$avant" ]
 
 titre "4. Aucune alerte avant l'attaque"
 sleep 5
@@ -45,7 +46,7 @@ if sudo python3 /opt/lab/donnees_test.py verifier --dossier "$partage" --manifes
   echo "Les fichiers auraient dû être abîmés."; exit 1
 fi
 sudo systemctl start sauvegarde-lab.service   # sauvegarde des fichiers abîmés : elle devra être écartée
-[ "$(nombre_sauvegardes)" -eq 2 ]
+[ "$(nombre_sauvegardes)" -gt "$avant" ]
 
 titre "6. Isolement"
 ansible-playbook "${inv[@]}" isoler.yml
